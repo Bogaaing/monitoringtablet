@@ -39,6 +39,7 @@ export default function LiveMonitoringPage() {
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
 
   // Operational Datasets
+  const [activePeriodName, setActivePeriodName] = useState<string | null>(null);
   const [inspections, setInspections] = useState<Inspection[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [tablets, setTablets] = useState<Tablet[]>([]);
@@ -57,35 +58,24 @@ export default function LiveMonitoringPage() {
   const fetchLiveMonitoringData = async () => {
     setRefreshing(true);
     try {
-      const now = new Date();
-      const currentYear = now.getFullYear();
-      const currentMonth = now.getMonth() + 1;
-
-      // 1. Fetch current month's official period, locations, and registered tablets
-      const [currentPeriod, locList, tabRes] = await Promise.all([
+      // 1. Fetch current month's period (fallback to active period), locations, and registered tablets
+      const [currentMonthPeriod, activePeriodFallback, locList, tabRes] = await Promise.all([
         periodsService.getCurrentMonthPeriod(),
+        periodsService.getActivePeriod(),
         locationsService.getAllLocations(),
         tabletsService.getTablets({ limit: 500 }),
       ]);
+      const targetPeriod = currentMonthPeriod || activePeriodFallback;
+      setActivePeriodName(targetPeriod?.name || null);
 
-      // 2. Fetch inspections strictly for the current month period
+      // 2. Fetch inspections for the resolved period
       let currentInspections: Inspection[] = [];
-      if (currentPeriod?.id) {
+      if (targetPeriod?.id) {
         const inspRes = await inspectionsService.getInspections({
-          periodId: currentPeriod.id,
+          periodId: targetPeriod.id,
           limit: 500,
         });
-        currentInspections = (inspRes.data || []).filter((ins) => {
-          // Verify both period_id and inspection timestamp match current month
-          if (ins.period_id && ins.period_id !== currentPeriod.id) return false;
-          if (ins.submitted_at) {
-            const d = new Date(ins.submitted_at);
-            if (d.getFullYear() !== currentYear || d.getMonth() + 1 !== currentMonth) {
-              return false;
-            }
-          }
-          return true;
-        });
+        currentInspections = inspRes.data || [];
       }
 
       setInspections(currentInspections);
@@ -187,11 +177,16 @@ export default function LiveMonitoringPage() {
             <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
           </div>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xl font-extrabold text-white">Live Monitoring Center</h2>
               <Badge variant="outline" className="border-emerald-500/50 text-emerald-400 text-[10px] font-bold">
                 LIVE STREAM
               </Badge>
+              {activePeriodName && (
+                <Badge variant="outline" className="border-indigo-400/50 text-indigo-300 text-[10px] font-bold">
+                  {activePeriodName}
+                </Badge>
+              )}
             </div>
             <p className="text-xs text-slate-400">
               Terakhir diperbarui:{" "}
